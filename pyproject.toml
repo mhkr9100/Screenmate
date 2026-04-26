@@ -1,0 +1,46 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "screenmate"
+version = "0.1.0"
+description = "Eyes, hands, and ears for AI agents — record human workflows once, let any agent (OpenClaw, Claude Desktop, Cursor, LangChain) replay them on command."
+readme = "README.md"
+requires-python = ">=3.10"
+authors = [{ name = "Screenmate" }]
+license = { text = "MIT" }
+keywords = ["ai", "agent", "rpa", "automation", "mcp", "open-interpreter", "langchain", "computer-use"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+    "Intended Audience :: Developers",
+    "Topic :: Software Development :: Libraries :: Python Modules",
+]
+dependencies = [
+    "mss>=9.0.1",
+    "Pillow>=10.0.0",
+    "ImageHash>=4.3.1",
+    "pyautogui>=0.9.54",
+    "pynput>=1.7.6",
+]
+
+[project.optional-dependencies]
+mcp = ["mcp>=1.0.0"]
+langchain = ["langchain-core>=0.3.0"]
+dev = ["pytest>=7", "ruff>=0.5"]
+
+[project.scripts]
+screenmate = "screenmate.cli:main"
+screenmate-mcp = "screenmate.adapters.mcp_server:main"
+
+[project.urls]
+Homepage = "https://github.com/your-handle/screenmate"
+Issues = "https://github.com/your-handle/screenmate/issues"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+screenmate = ["py.typed"]
