@@ -1,0 +1,31 @@
+# Secrets
+.env
+*.env
+
+# Virtual environment
+.venv/
+.venv-oi/
+venv/
+env/
+
+# Data (models, memory DB)
+data/vosk_model/
+data/piper_model/
+data/memory.db
+.bannu_user/
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+build/
+dist/
+*.egg-info/
+
+# UI
+ui/node_modules/
+ui/dist/
+
+# macOS
+.DS_Store
