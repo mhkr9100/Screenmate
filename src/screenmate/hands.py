@@ -15,17 +15,29 @@ import time
 from dataclasses import dataclass
 from typing import Callable, Literal
 
+from screenmate._platform import ensure_dpi_awareness
+
 MouseButton = Literal["left", "right", "middle"]
 
 
 def _pg():
     """Lazy-load pyautogui.
 
-    On Linux, importing pyautogui pulls MouseInfo which needs tkinter.
-    Deferring the import lets `import screenmate` succeed in headless
-    / CI environments where tkinter isn't installed.
+    pyautogui needs a display (and, on Linux, tkinter) at import time.
+    Deferring the import lets `import screenmate` and dry-run replays work
+    in headless / CI environments.
     """
-    import pyautogui as _p
+    ensure_dpi_awareness()
+    try:
+        import pyautogui as _p
+    except SystemExit as exc:
+        # On Linux, pyautogui's MouseInfo dependency calls sys.exit() at
+        # import time when tkinter is missing, which would otherwise kill
+        # the host process with nothing but a one-line note on stdout.
+        raise RuntimeError(
+            "pyautogui could not be imported because tkinter is missing. "
+            "On Debian/Ubuntu: sudo apt-get install python3-tk python3-dev"
+        ) from exc
 
     _p.FAILSAFE = True
     _p.PAUSE = 0.05

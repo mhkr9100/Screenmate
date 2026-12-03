@@ -7,7 +7,7 @@ The macro idea, generalized:
     3. skill = Recorder.stop("mark_attendance")
     4. SkillStore().save(skill)
     5. # later, from any agent:
-    6. SkillStore().load("mark_attendance").replay()
+    6. Replayer().replay(SkillStore().load("mark_attendance"))
 
 A `Skill` is portable JSON: deterministic input events plus optional vision
 keyframes that a vision LLM can use to "re-locate" a button if the layout
@@ -19,6 +19,7 @@ from __future__ import annotations
 import base64
 import io
 import json
+import sys
 import time
 import uuid
 from dataclasses import dataclass, field, asdict
@@ -28,10 +29,47 @@ from typing import Any, Callable
 from PIL import Image
 
 from screenmate.ears import Ears, InputEvent
-from screenmate.eyes import Eyes, Frame
+from screenmate.eyes import Eyes
 from screenmate.hands import Action, Hands
 
 DEFAULT_STORE_DIR = Path.home() / ".screenmate" / "skills"
+
+# pynput reports modifier keys by side ("ctrl_l", "shift_r", ...); pyautogui
+# wants one name per modifier.
+_MODIFIERS = {
+    "ctrl": "ctrl", "ctrl_l": "ctrl", "ctrl_r": "ctrl",
+    "alt": "alt", "alt_l": "alt", "alt_r": "alt", "alt_gr": "altright",
+    "shift": "shift", "shift_l": "shift", "shift_r": "shift",
+    "cmd": "cmd", "cmd_l": "cmd", "cmd_r": "cmd",
+}
+
+# pynput key names that pyautogui spells differently. Anything not listed
+# (enter, tab, esc, f1, up, home, ...) is the same in both.
+_KEY_NAMES = {
+    "page_up": "pageup",
+    "page_down": "pagedown",
+    "caps_lock": "capslock",
+    "num_lock": "numlock",
+    "scroll_lock": "scrolllock",
+    "print_screen": "printscreen",
+    "menu": "apps",
+    "media_volume_up": "volumeup",
+    "media_volume_down": "volumedown",
+    "media_volume_mute": "volumemute",
+    "media_play_pause": "playpause",
+    "media_next": "nexttrack",
+    "media_previous": "prevtrack",
+}
+
+
+def _pyautogui_key(name: str) -> str:
+    """Translate a recorded (pynput) key name into the pyautogui spelling."""
+    if name in _MODIFIERS:
+        name = _MODIFIERS[name]
+        if name == "cmd":
+            return "command" if sys.platform == "darwin" else "win"
+        return name
+    return _KEY_NAMES.get(name, name)
 
 
 @dataclass
@@ -67,55 +105,97 @@ class Skill:
     def to_actions(self) -> list[Action]:
         """Compile recorded raw input events into a sequence of Hands actions.
 
-        We collapse contiguous key_press events into a single `type_text`
-        when they're plain printable characters; non-printable keys become
-        individual `press` actions.
+        - Runs of plain printable characters collapse into one `type_text`.
+        - A key pressed while Ctrl / Alt / Cmd is held becomes a `hotkey`
+          (so a recorded Ctrl+S replays as Ctrl+S, not "Ctrl, then s").
+        - Other non-printable keys become individual `press` actions, with
+          key names translated from pynput's spelling to pyautogui's.
         """
-        actions: list[Action] = []
+        return [action for action, _, _ in self._compile()]
+
+    def _compile(self) -> list[tuple[Action, int, float]]:
+        """Like `to_actions`, but each action also carries the index and
+        timestamp of the event it starts at, so the Replayer can keep the
+        original pacing and match keyframes to clicks."""
+        out: list[tuple[Action, int, float]] = []
         buf: list[str] = []
+        buf_start: tuple[int, float] = (0, 0.0)
+        held: list[str] = []  # modifiers currently down, in press order
+        used: set[str] = set()  # held modifiers that took part in a combo
 
         def flush_text() -> None:
             if buf:
-                actions.append(Action("type_text", {"text": "".join(buf), "interval": 0.02}))
+                action = Action("type_text", {"text": "".join(buf), "interval": 0.02})
+                out.append((action, *buf_start))
                 buf.clear()
 
-        for ev_dict in self.events:
+        for idx, ev_dict in enumerate(self.events):
             ev = InputEvent.from_dict(ev_dict)
+            ts = float(ev.timestamp or 0.0)
             if ev.kind == "mouse_click":
                 flush_text()
-                actions.append(
-                    Action(
-                        "click",
-                        {
-                            "x": ev.data["x"],
-                            "y": ev.data["y"],
-                            "button": ev.data.get("button", "left"),
-                            "clicks": 1,
-                        },
-                    )
+                action = Action(
+                    "click",
+                    {
+                        "x": ev.data["x"],
+                        "y": ev.data["y"],
+                        "button": ev.data.get("button", "left"),
+                        "clicks": 1,
+                    },
                 )
+                out.append((action, idx, ts))
             elif ev.kind == "mouse_scroll":
                 flush_text()
-                actions.append(
-                    Action(
-                        "scroll",
-                        {"dy": ev.data.get("dy", 0), "x": ev.data.get("x"), "y": ev.data.get("y")},
-                    )
+                action = Action(
+                    "scroll",
+                    {"dy": ev.data.get("dy", 0), "x": ev.data.get("x"), "y": ev.data.get("y")},
                 )
+                out.append((action, idx, ts))
             elif ev.kind == "key_press":
-                key = ev.data.get("key", "")
-                if isinstance(key, str) and len(key) == 1 and key.isprintable():
+                key = ev.data.get("key")
+                if not isinstance(key, str) or not key:
+                    continue
+                if key in _MODIFIERS:
+                    mod = _pyautogui_key(key)
+                    if mod not in held:  # ignore OS auto-repeat
+                        held.append(mod)
+                        used.discard(mod)
+                    continue
+                if any(m != "shift" for m in held):
+                    # With Ctrl held, some platforms report the control
+                    # character (Ctrl+S -> "\x13") instead of the letter.
+                    if len(key) == 1 and ord(key) < 32:
+                        key = chr(ord(key) + 96)
+                    flush_text()
+                    name = key.lower() if len(key) == 1 else _pyautogui_key(key)
+                    out.append((Action("hotkey", {"keys": [*held, name]}), idx, ts))
+                elif len(key) == 1 and key.isprintable():
+                    # Shift is already baked into the character ("A", "!").
+                    if not buf:
+                        buf_start = (idx, ts)
                     buf.append(key)
                 else:
                     flush_text()
-                    actions.append(Action("press", {"key": key}))
-            elif ev.kind == "mouse_move":
-                pass
+                    name = _pyautogui_key(key)
+                    if "shift" in held:
+                        out.append((Action("hotkey", {"keys": ["shift", name]}), idx, ts))
+                    else:
+                        out.append((Action("press", {"key": name}), idx, ts))
+                used.update(held)
             elif ev.kind == "key_release":
-                pass
+                key = ev.data.get("key")
+                if isinstance(key, str) and key in _MODIFIERS:
+                    mod = _pyautogui_key(key)
+                    if mod in held:
+                        held.remove(mod)
+                        if mod not in used and mod != "shift":
+                            # Tapped on its own (e.g. the Windows key).
+                            flush_text()
+                            out.append((Action("press", {"key": mod}), idx, ts))
+            # mouse_move events are not replayed.
 
         flush_text()
-        return actions
+        return out
 
 
 class Recorder:
@@ -191,29 +271,43 @@ class Replayer:
         eyes: Eyes | None = None,
         vision_resolver: Callable[[str, str, tuple[int, int]], tuple[int, int] | None] | None = None,
         adapt_clicks: bool = False,
+        max_gap: float = 5.0,
     ):
         self.hands = hands or Hands()
         self.eyes = eyes or Eyes()
         self.vision_resolver = vision_resolver
         self.adapt_clicks = adapt_clicks
+        self.max_gap = max_gap
 
     def replay(self, skill: Skill, speed: float = 1.0) -> None:
-        actions = skill.to_actions()
-        keyframes_by_action: dict[int, dict] = {}
+        """Replay `skill`, keeping the recorded pauses between actions.
+
+        Pauses are divided by `speed` and capped at `max_gap` seconds, so a
+        coffee break in the middle of a recording does not replay as one.
+        A dry-run `Hands` replays without waiting.
+        """
+        speed = max(speed, 0.01)
+        keyframes_by_event: dict[int, dict] = {}
         if self.adapt_clicks and self.vision_resolver is not None:
             for kf in skill.keyframes:
-                keyframes_by_action[kf["event_index"]] = kf
+                keyframes_by_event[kf["event_index"]] = kf
 
-        for i, action in enumerate(actions):
-            if (
-                self.adapt_clicks
-                and action.kind == "click"
-                and i in keyframes_by_action
-                and self.vision_resolver is not None
-            ):
-                kf = keyframes_by_action[i]
+        prev_ts: float | None = None
+        prev_start = time.monotonic()
+        for action, event_index, ts in skill._compile():
+            if prev_ts is not None and not self.hands.dry_run:
+                gap = min(max(ts - prev_ts, 0.0), self.max_gap) / speed
+                # The previous action (e.g. typing a sentence) already used
+                # up part of the recorded gap.
+                wait = gap - (time.monotonic() - prev_start)
+                if wait > 0:
+                    time.sleep(wait)
+            prev_ts = ts
+
+            if action.kind == "click" and event_index in keyframes_by_event:
+                kf = keyframes_by_event[event_index]
                 live = self.eyes.capture()
-                new_xy = self.vision_resolver(
+                new_xy = self.vision_resolver(  # type: ignore[misc]
                     kf["image_b64"],
                     live.to_base64_jpeg(quality=70, max_width=1024),
                     (action.args["x"], action.args["y"]),
@@ -221,8 +315,8 @@ class Replayer:
                 if new_xy is not None:
                     action = Action("click", {**action.args, "x": new_xy[0], "y": new_xy[1]})
 
+            prev_start = time.monotonic()
             self.hands._dispatch(action)
-            time.sleep(0.05 / max(speed, 0.01))
 
 
 class SkillStore:
