@@ -35,7 +35,7 @@ def _cmd_record(args: argparse.Namespace) -> int:
             time.sleep(0.5)
     except KeyboardInterrupt:
         skill = rec.stop(args.name, args.description or "")
-        skill.events = _strip_trailing_interrupt(skill.events)
+        skill.events = strip_trailing_interrupt(skill.events)
         path = store.save(skill)
         print(
             f"\n[screenmate] saved {len(skill.events)} events, "
@@ -44,7 +44,7 @@ def _cmd_record(args: argparse.Namespace) -> int:
     return 0
 
 
-def _strip_trailing_interrupt(events: list[dict]) -> list[dict]:
+def strip_trailing_interrupt(events: list[dict]) -> list[dict]:
     """Drop the Ctrl+C that stopped the recording from the end of the trace,
     so replaying the skill does not send Ctrl+C to whatever has focus."""
     stop_keys = {"ctrl", "ctrl_l", "ctrl_r", "c", "C", "\x03"}

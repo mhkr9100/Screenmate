@@ -181,8 +181,8 @@ def test_recording_stop_chord_is_stripped():
         press("c"), release("c"),
         press("ctrl_l"), press("\x03"),
     ]
-    assert cli._strip_trailing_interrupt(events) == events[:1]
-    assert cli._strip_trailing_interrupt([]) == []
+    assert cli.strip_trailing_interrupt(events) == events[:1]
+    assert cli.strip_trailing_interrupt([]) == []
 
 
 def test_cli_dry_run_replay_prints_actions(tmp_path, monkeypatch, capsys):
