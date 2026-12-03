@@ -5,10 +5,10 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "screenmate"
 version = "0.1.0"
-description = "Eyes, hands, and ears for AI agents — record human workflows once, let any agent (OpenClaw, Claude Desktop, Cursor, LangChain) replay them on command."
+description = "Eyes, hands, and ears for AI agents: record a desktop workflow once, then let any agent (MCP hosts, LangChain, Open Interpreter) replay it."
 readme = "README.md"
 requires-python = ">=3.10"
-authors = [{ name = "Screenmate" }]
+authors = [{ name = "Screenmate contributors" }]
 license = { text = "MIT" }
 keywords = ["ai", "agent", "rpa", "automation", "mcp", "open-interpreter", "langchain", "computer-use"]
 classifiers = [
@@ -27,7 +27,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-mcp = ["mcp>=1.0.0"]
+mcp = ["mcp>=1.0,<2"]
 langchain = ["langchain-core>=0.3.0"]
 dev = ["pytest>=7", "ruff>=0.5"]
 
@@ -36,11 +36,14 @@ screenmate = "screenmate.cli:main"
 screenmate-mcp = "screenmate.adapters.mcp_server:main"
 
 [project.urls]
-Homepage = "https://github.com/your-handle/screenmate"
-Issues = "https://github.com/your-handle/screenmate/issues"
+Homepage = "https://github.com/mhkr9100/Screenmate"
+Issues = "https://github.com/mhkr9100/Screenmate/issues"
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.setuptools.package-data]
 screenmate = ["py.typed"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

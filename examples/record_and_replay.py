@@ -13,6 +13,7 @@ import sys
 import time
 
 from screenmate import Recorder, Replayer, SkillStore
+from screenmate.cli import strip_trailing_interrupt
 
 
 def record(name: str) -> None:
@@ -24,6 +25,8 @@ def record(name: str) -> None:
             time.sleep(0.5)
     except KeyboardInterrupt:
         skill = rec.stop(name)
+        # Don't keep the Ctrl+C that stopped the recording as part of the skill.
+        skill.events = strip_trailing_interrupt(skill.events)
         SkillStore().save(skill)
         print(f"\nSaved {len(skill.events)} events ({len(skill.keyframes)} keyframes).")
 

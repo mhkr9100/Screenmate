@@ -35,12 +35,27 @@ def _cmd_record(args: argparse.Namespace) -> int:
             time.sleep(0.5)
     except KeyboardInterrupt:
         skill = rec.stop(args.name, args.description or "")
+        skill.events = strip_trailing_interrupt(skill.events)
         path = store.save(skill)
         print(
             f"\n[screenmate] saved {len(skill.events)} events, "
             f"{len(skill.keyframes)} keyframes -> {path}"
         )
     return 0
+
+
+def strip_trailing_interrupt(events: list[dict]) -> list[dict]:
+    """Drop the Ctrl+C that stopped the recording from the end of the trace,
+    so replaying the skill does not send Ctrl+C to whatever has focus."""
+    stop_keys = {"ctrl", "ctrl_l", "ctrl_r", "c", "C", "\x03"}
+    end = len(events)
+    while end > 0:
+        ev = events[end - 1]
+        if ev.get("kind") in ("key_press", "key_release") and ev.get("data", {}).get("key") in stop_keys:
+            end -= 1
+        else:
+            break
+    return events[:end]
 
 
 def _cmd_list(_: argparse.Namespace) -> int:
@@ -66,7 +81,11 @@ def _cmd_replay(args: argparse.Namespace) -> int:
         f"({len(skill.events)} events). Move mouse to top-left to abort."
     )
     time.sleep(args.delay)
-    Replayer(hands=Hands(dry_run=args.dry_run)).replay(skill, speed=args.speed)
+    hands = Hands(dry_run=args.dry_run)
+    Replayer(hands=hands).replay(skill, speed=args.speed)
+    if args.dry_run:
+        for action in hands.log:
+            print(f"  {action.kind:<10} {action.args}")
     print("[screenmate] done")
     return 0
 
@@ -103,7 +122,7 @@ def build_parser() -> argparse.ArgumentParser:
     rp.add_argument("name")
     rp.add_argument("--speed", type=float, default=1.0)
     rp.add_argument("--delay", type=float, default=3.0, help="seconds before replay starts")
-    rp.add_argument("--dry-run", action="store_true")
+    rp.add_argument("--dry-run", action="store_true", help="print the actions instead of performing them")
     rp.set_defaults(func=_cmd_replay)
 
     d = sub.add_parser("delete", help="delete a saved skill")

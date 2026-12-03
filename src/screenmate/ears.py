@@ -12,6 +12,8 @@ import time
 from dataclasses import dataclass, field
 from typing import Callable, Literal
 
+from screenmate._platform import ensure_dpi_awareness
+
 EventKind = Literal[
     "mouse_move", "mouse_click", "mouse_scroll", "key_press", "key_release"
 ]
@@ -76,6 +78,7 @@ class Ears:
             return
         self._events.clear()
         self._running = True
+        ensure_dpi_awareness()
 
         from pynput import keyboard, mouse
 
@@ -156,7 +159,9 @@ class Ears:
 
 
 def _key_to_str(key) -> str:
-    try:
-        return key.char  # type: ignore[attr-defined]
-    except AttributeError:
-        return str(key).replace("Key.", "")
+    char = getattr(key, "char", None)
+    if char is not None:
+        return char
+    # Special keys ("Key.enter") and keys with no character (dead keys,
+    # some media keys: "<269025043>").
+    return str(key).replace("Key.", "")
