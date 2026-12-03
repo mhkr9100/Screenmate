@@ -21,7 +21,7 @@ from typing import Any
 
 from screenmate.eyes import Eyes
 from screenmate.hands import Hands
-from screenmate.skills import Recorder, Replayer, Skill, SkillStore
+from screenmate.skills import Recorder, Replayer, SkillStore
 
 
 def build_tools(
@@ -49,7 +49,9 @@ def build_tools(
     @tool
     def see_screen() -> str:
         """Capture the current screen and return it as a base64-encoded JPEG.
-        Use this when you need to know what the user is looking at."""
+        Use this when you need to know what the user is looking at.
+        The image is downscaled to at most 1280 px wide; click coordinates are
+        in real screen pixels, so call `screen_size` and scale accordingly."""
         frame = eyes.capture()
         return frame.to_base64_jpeg()
 

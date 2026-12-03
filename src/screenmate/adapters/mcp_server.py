@@ -31,10 +31,10 @@ from screenmate.skills import Recorder, Replayer, SkillStore
 
 def _build_server():
     try:
-        from mcp.server.fastmcp import FastMCP
+        from mcp.server.fastmcp import FastMCP, Image
     except ImportError as exc:
         raise ImportError(
-            "MCP adapter requires the `mcp` package. Install with: pip install screenmate[mcp]"
+            "MCP adapter requires the `mcp` package (1.x). Install with: pip install 'screenmate[mcp]'"
         ) from exc
 
     server = FastMCP("screenmate")
@@ -44,9 +44,12 @@ def _build_server():
     state: dict[str, Recorder] = {}
 
     @server.tool()
-    def see_screen() -> str:
-        """Capture the current screen and return it as a base64-encoded JPEG."""
-        return eyes.capture().to_base64_jpeg()
+    def see_screen():  # no annotation: `Image` is imported lazily above
+        """Capture the current screen and return it as a JPEG image.
+
+        The image is downscaled to at most 1280 px wide. Click coordinates are
+        in real screen pixels: call `screen_size` and scale accordingly."""
+        return Image(data=eyes.capture().to_jpeg_bytes(), format="jpeg")
 
     @server.tool()
     def screen_size() -> dict:
