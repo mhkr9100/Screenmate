@@ -229,4 +229,4 @@ ruff check src tests
 
 ## License
 
-MIT, as declared in `pyproject.toml`.
+MIT. See [LICENSE](LICENSE).
